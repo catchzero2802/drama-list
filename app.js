@@ -16,15 +16,25 @@ const firebaseConfig = {
 };
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, onValue, set, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { getDatabase, ref, onValue, set, remove, update } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
 const db          = getDatabase(firebaseApp);
 const dramasRef   = ref(db, "dramas");
 
 let dramas = {}, isAdmin = false, currentSort = "added";
-let filterStatus = "", filterCountry = "";
+let filterStatus = "", filterCountry = "", filterMood = "";
+let dotdId = "";
+let lastMatches = [];
 let noteClicks = 0;
+
+// moods she can tag a drama with
+const MOODS = [
+  { key:"cried",      emoji:"😭", label:"Cried" },
+  { key:"funny",      emoji:"😂", label:"Funny" },
+  { key:"binge",      emoji:"🔥", label:"Binge-worthy" },
+  { key:"heartbreak", emoji:"💔", label:"Heartbreaking" }
+];
 
 onValue(dramasRef, (snapshot) => {
   const prev = Object.keys(dramas).length;
@@ -32,6 +42,7 @@ onValue(dramasRef, (snapshot) => {
   const curr = Object.keys(dramas).length;
   if (curr > prev && prev > 0) checkMilestone(curr);
   render();
+  renderDotd();
 });
 
 // ── Dark mode ────────────────────────────────────────────────
@@ -231,6 +242,7 @@ function renderDetail() {
   const id = currentDetailId;
   const d  = dramas[id];
   if (!d) return;
+  if (currentTab === "edit" && !isAdmin) currentTab = "info";
   const genreHTML  = (d.genres||[]).map(g=>`<span class="detail-genre">${g}</span>`).join("");
   const posterHTML = d.poster ? `<img src="${d.poster}" style="width:100%;border-radius:10px" onerror="this.style.display='none'">` : `<div class="detail-poster-ph">${countryEmoji(d.country)}</div>`;
   const ratingHTML = [1,2,3,4,5].map(i=>`<span class="detail-star" onclick="setRating('${id}',${i})" id="star_${id}_${i}">${i<=(d.rating||0)?"★":"☆"}</span>`).join("");
@@ -238,11 +250,46 @@ function renderDetail() {
   const seasonCount= Object.keys(seasons).length;
   const infoActive    = currentTab==="info"    ? "active":"";
   const seasonsActive = currentTab==="seasons" ? "active":"";
+  const editActive    = currentTab==="edit"    ? "active":"";
   let seasonsHTML = "";
   if (currentTab === "seasons") {
     const seasonList = Object.values(seasons).sort((a,b)=>a.num-b.num);
     seasonsHTML = `<div class="seasons-list">${seasonList.map(s=>seasonRowHTML(id,s)).join("")}</div>${isAdmin?`<button class="btn-add-season" onclick="addSeason('${id}')">+ Add Season</button>`:""}`;
   }
+  const moodsOn   = d.moods || {};
+  const moodChips = MOODS
+    .filter(m => isAdmin || moodsOn[m.key])
+    .map(m => `<button class="mood-chip ${moodsOn[m.key]?"active":""}" id="mood_${id}_${m.key}" ${isAdmin?`onclick="toggleMood('${id}','${m.key}')"`:"disabled"}>${m.emoji} ${m.label}</button>`)
+    .join("");
+  const moodsHTML = moodChips ? `<div class="detail-field" style="margin-bottom:14px"><div class="detail-label">How it felt</div><div class="mood-chips">${moodChips}</div></div>` : "";
+
+  const countryOptions = ["Korean","Chinese","Japanese","Thai","Taiwanese","Other"]
+    .map(c => `<option value="${c}" ${d.country===c?"selected":""}>${c==="Other"?"🌐":countryEmoji(c)} ${c}</option>`).join("");
+  const editHTML = (currentTab === "edit" && isAdmin) ? `
+    <div class="detail-field" style="margin-bottom:12px">
+      <div class="detail-label">Title</div>
+      <input class="detail-input" id="edit_title" type="text" value="${escHtml(d.title)}">
+    </div>
+    <div class="detail-row">
+      <div class="detail-field">
+        <div class="detail-label">Year</div>
+        <input class="detail-input" id="edit_year" type="number" value="${d.year||""}">
+      </div>
+      <div class="detail-field">
+        <div class="detail-label">Country</div>
+        <select class="detail-select" id="edit_country">${countryOptions}</select>
+      </div>
+    </div>
+    <button class="detail-save" style="margin-top:0" onclick="saveEdits('${id}')">Save details ✦</button>
+    <div class="edit-divider"><span>wrong poster or info?</span></div>
+    <button class="btn-find" onclick="findMatches('${id}')">🔍 Find the right match on TMDB</button>
+    <div class="match-grid" id="matchGrid"></div>
+    <div class="detail-label" style="margin-top:14px">…or paste your own poster image link</div>
+    <div class="ost-input-row">
+      <input class="detail-input" id="edit_posterUrl" type="url" placeholder="https://…">
+      <button class="play-ost-btn" onclick="usePosterUrl('${id}')">Use</button>
+    </div>` : "";
+
   const infoHTML = currentTab === "info" ? `
     <div class="detail-row">
       <div class="detail-field">
@@ -264,6 +311,7 @@ function renderDetail() {
         </div>
       </div>
     </div>
+    ${moodsHTML}
     <div class="detail-field" style="margin-bottom:14px">
       <div class="detail-label">Personal notes</div>
       <textarea class="detail-textarea" id="det_notes" placeholder="Your thoughts...">${escHtml(d.notes||"")}</textarea>
@@ -290,8 +338,9 @@ function renderDetail() {
     <div class="detail-tabs">
       <button class="detail-tab ${infoActive}" onclick="switchTab('info')">Info</button>
       <button class="detail-tab ${seasonsActive}" onclick="switchTab('seasons')">Seasons ${seasonCount?`<span class="season-count">${seasonCount}</span>`:""}</button>
+      ${isAdmin?`<button class="detail-tab ${editActive}" onclick="switchTab('edit')">✎ Edit</button>`:""}
     </div>
-    ${infoHTML}${seasonsHTML}`;
+    ${infoHTML}${seasonsHTML}${editHTML}`;
 }
 
 function seasonRowHTML(dramaId, s) {
@@ -451,9 +500,9 @@ function setCountryFilter(val) {
   render();
 }
 function clearFilters() {
-  filterStatus=""; filterCountry="";
+  filterStatus=""; filterCountry=""; filterMood="";
   document.getElementById("searchInput").value="";
-  document.querySelectorAll(".status-filter-btn,.country-filter-btn").forEach(b=>b.classList.remove("active"));
+  document.querySelectorAll(".status-filter-btn,.country-filter-btn,.mood-filter-btn").forEach(b=>b.classList.remove("active"));
   render();
 }
 
@@ -464,6 +513,7 @@ function render() {
   if (q)             list = list.filter(d=>d.title.toLowerCase().includes(q)||(d.country||"").toLowerCase().includes(q)||(d.genres||[]).some(g=>g.toLowerCase().includes(q)));
   if (filterStatus)  list = list.filter(d=>(d.status||"")===filterStatus);
   if (filterCountry) list = list.filter(d=>(d.country||"")===filterCountry);
+  if (filterMood)    list = list.filter(d=>d.moods && d.moods[filterMood]);
   switch(currentSort) {
     case "alpha":  list.sort((a,b)=>a.title.localeCompare(b.title)); break;
     case "year":   list.sort((a,b)=>b.year-a.year); break;
@@ -474,7 +524,7 @@ function render() {
   const grid = document.getElementById("grid");
   grid.innerHTML = "";
   if (!list.length) {
-    const hasFilter = q||filterStatus||filterCountry;
+    const hasFilter = q||filterStatus||filterCountry||filterMood;
     grid.innerHTML = `<div class="empty-state"><div class="es-emoji">🎭</div><p>${hasFilter?"No dramas found":"No dramas yet"}</p><span>${hasFilter?"Try a different filter":"Add your first drama above!"}</span>${hasFilter?`<br><button onclick="clearFilters()" style="margin-top:14px;background:var(--accent);color:#fff;border:none;border-radius:50px;padding:9px 22px;font-size:13px;font-family:'DM Sans',sans-serif;cursor:pointer">Clear filters</button>`:""}</div>`;
   } else {
     list.forEach((d,i)=>{
@@ -488,6 +538,7 @@ function render() {
       const statusClass = d.status?`status-${scMap[d.status]||d.status.replace(/\s+/g,"")}` : "";
       const genreTags = (d.genres||[]).slice(0,2).map(g=>`<span class="genre-tag">${g}</span>`).join("");
       const seasonCount = Object.keys(d.seasons||{}).length;
+      const moodEmojis = MOODS.filter(m=>d.moods&&d.moods[m.key]).map(m=>m.emoji).join("");
       card.innerHTML = `
         ${d.poster?`<img class="drama-poster" src="${d.poster}" alt="${escHtml(d.title)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">` :""}
         <div class="poster-placeholder" style="${phStyle}">
@@ -504,7 +555,7 @@ function render() {
             <span class="drama-year">${d.year}${d.country?" · "+d.country:""}${seasonCount>1?" · "+seasonCount+"S":""}</span>
             <button class="fav-btn" onclick="toggleFav('${d.id}',event)">${d.fav?"★":"☆"}</button>
           </div>
-          <div class="stars-row">${starsHTML}</div>
+          <div class="stars-row">${starsHTML}${moodEmojis?`<span class="card-moods">${moodEmojis}</span>`:""}</div>
         </div>`;
       grid.appendChild(card);
     });
@@ -515,6 +566,150 @@ function render() {
     <div class="stat-card"><div class="stat-num">${all.filter(d=>d.fav).length}</div><div class="stat-label">Favourites</div></div>
     <div class="stat-card"><div class="stat-num">${all.filter(d=>d.status==="Watching").length}</div><div class="stat-label">Watching</div></div>
     <div class="stat-card"><div class="stat-num">${all.filter(d=>d.status==="Plan to Watch").length}</div><div class="stat-label">Plan to Watch</div></div>`;
+}
+
+// ── Drama of the day ──────────────────────────────────────────
+function dotdPool() {
+  const all  = Object.values(dramas).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+  const favs = all.filter(d=>d.fav);
+  return favs.length ? favs : all;
+}
+function pickDotd() {
+  const pool = dotdPool();
+  if (!pool.length) return "";
+  const day = Math.floor((Date.now() - new Date().getTimezoneOffset()*60000) / 86400000);
+  return pool[day % pool.length].id;
+}
+function renderDotd() {
+  const el = document.getElementById("dotd");
+  if (!el) return;
+  if (!dotdId || !dramas[dotdId]) dotdId = pickDotd();
+  const d = dramas[dotdId];
+  if (!d) { el.innerHTML = ""; return; }
+  const stars  = [1,2,3,4,5].map(i=>i<=(d.rating||0)?"★":"☆").join("");
+  const genres = (d.genres||[]).slice(0,3).map(g=>`<span class="genre-tag">${g}</span>`).join("");
+  const moods  = MOODS.filter(m=>d.moods&&d.moods[m.key]).map(m=>m.emoji).join(" ");
+  const note   = (d.notes||"").trim();
+  el.innerHTML = `
+    <div class="dotd-card" onclick="openDetail('${d.id}')">
+      <div class="dotd-poster">${d.poster?`<img src="${d.poster}" alt="" onerror="this.style.display='none'">`:countryEmoji(d.country)}</div>
+      <div class="dotd-body">
+        <div class="dotd-eyebrow">✦ drama of the day${d.fav?" · one of her favourites":""}</div>
+        <div class="dotd-title">${escHtml(d.title)}</div>
+        <div class="dotd-sub">${d.year}${d.country?" · "+d.country:""}</div>
+        ${genres?`<div class="genre-tags">${genres}</div>`:""}
+        <div class="dotd-stars">${stars}${moods?` <span class="dotd-moods">${moods}</span>`:""}</div>
+        ${note?`<div class="dotd-note">“${escHtml(note.length>140?note.slice(0,140)+"…":note)}”</div>`:""}
+      </div>
+      <button class="dotd-shuffle" onclick="shuffleDotd(event)" title="Show another">🔀</button>
+    </div>`;
+}
+function shuffleDotd(e) {
+  if (e) e.stopPropagation();
+  const pool   = dotdPool();
+  const others = pool.filter(d=>d.id!==dotdId);
+  const from   = others.length ? others : pool;
+  if (!from.length) return;
+  dotdId = from[Math.floor(Math.random()*from.length)].id;
+  renderDotd();
+}
+
+// ── Moods ─────────────────────────────────────────────────────
+async function toggleMood(id, key) {
+  if (!isAdmin) return;
+  const on = !!(dramas[id] && dramas[id].moods && dramas[id].moods[key]);
+  await set(ref(db, `dramas/${id}/moods/${key}`), on ? null : true);
+  const chip = document.getElementById(`mood_${id}_${key}`);
+  if (chip) chip.classList.toggle("active", !on);
+}
+function setMoodFilter(val) {
+  filterMood = filterMood===val ? "" : val;
+  document.querySelectorAll(".mood-filter-btn").forEach(b=>b.classList.toggle("active",b.dataset.val===filterMood));
+  render();
+}
+
+// ── Fix a wrong match (Edit tab, admin only) ──────────────────
+async function fetchSeasonsFor(tmdbId, fallbackPoster) {
+  const seasons = {};
+  try {
+    const res  = await fetch(`https://api.themoviedb.org/3/tv/${tmdbId}?api_key=${TMDB_API_KEY}&language=en-US`);
+    const data = await res.json();
+    const real = (data.seasons||[]).filter(s=>s.season_number>0);
+    if (real.length > 1) real.forEach(s => {
+      const sId = "s_"+s.season_number;
+      seasons[sId] = { id:sId, num:s.season_number, poster:s.poster_path?`https://image.tmdb.org/t/p/w300${s.poster_path}`:fallbackPoster, status:"", episodes:"", totalEpisodes:s.episode_count||"", rating:0 };
+    });
+  } catch(e) {}
+  return seasons;
+}
+
+async function saveEdits(id) {
+  if (!isAdmin) return;
+  const d = dramas[id]; if (!d) return;
+  const title   = (document.getElementById("edit_title")?.value||"").trim();
+  const year    = parseInt(document.getElementById("edit_year")?.value) || d.year || new Date().getFullYear();
+  const country = document.getElementById("edit_country")?.value || d.country || "Other";
+  if (!title) { showToast("✦ Title can't be empty"); return; }
+  const clash = Object.values(dramas).find(x=>x.id!==id && x.title.toLowerCase()===title.toLowerCase());
+  if (clash) { showToast("✦ Another drama already has that title"); return; }
+  await update(ref(db,`dramas/${id}`), { title, year, country });
+  showToast("✓ Details saved");
+  renderDetail();
+}
+
+async function findMatches(id) {
+  if (!isAdmin) return;
+  const grid = document.getElementById("matchGrid");
+  const q = (document.getElementById("edit_title")?.value || dramas[id]?.title || "").trim();
+  if (!q) { showToast("✦ Type a title first"); return; }
+  grid.innerHTML = `<div class="match-msg">Searching…</div>`;
+  try {
+    const res  = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(q)}&language=en-US`);
+    const data = await res.json();
+    lastMatches = (data.results||[]).filter(r=>(r.media_type==="tv"||r.media_type==="movie") && r.poster_path).slice(0,8);
+  } catch(e) {
+    lastMatches = [];
+    grid.innerHTML = `<div class="match-msg">Couldn't reach TMDB — try again.</div>`;
+    return;
+  }
+  if (!lastMatches.length) { grid.innerHTML = `<div class="match-msg">No results — try a different spelling.</div>`; return; }
+  grid.innerHTML = lastMatches.map((m,i)=>{
+    const date = m.first_air_date || m.release_date || "";
+    return `<button class="match-card" onclick="applyMatch('${id}',${i})">
+      <img src="https://image.tmdb.org/t/p/w185${m.poster_path}" alt="">
+      <span class="match-title">${escHtml(m.name||m.title||"")}</span>
+      <span class="match-sub">${date.slice(0,4)}${date?" · ":""}${mapCountry(m.origin_country)}</span>
+    </button>`;
+  }).join("");
+}
+
+async function applyMatch(id, i) {
+  if (!isAdmin) return;
+  const m = lastMatches[i], d = dramas[id];
+  if (!m || !d) return;
+  const poster  = `https://image.tmdb.org/t/p/w300${m.poster_path}`;
+  const date    = m.first_air_date || m.release_date || "";
+  const country = mapCountry(m.origin_country);
+  const changes = { poster, genres: mapGenres(m.genre_ids) };
+  if (date)               changes.year    = parseInt(date.slice(0,4)) || d.year;
+  if (country !== "Other") changes.country = country;
+  // only add seasons if she hasn't started tracking any
+  if (m.media_type === "tv" && !Object.keys(d.seasons||{}).length) {
+    const seasons = await fetchSeasonsFor(m.id, poster);
+    if (Object.keys(seasons).length) changes.seasons = seasons;
+  }
+  await update(ref(db,`dramas/${id}`), changes);
+  showToast("✓ Updated from TMDB");
+  renderDetail();
+}
+
+async function usePosterUrl(id) {
+  if (!isAdmin) return;
+  const url = (document.getElementById("edit_posterUrl")?.value||"").trim();
+  if (!/^https?:\/\//i.test(url)) { showToast("✦ Paste a full image link (https://…)"); return; }
+  await update(ref(db,`dramas/${id}`), { poster: url });
+  showToast("✓ Poster updated");
+  renderDetail();
 }
 
 // ── Confetti ──────────────────────────────────────────────────
@@ -686,5 +881,7 @@ window.addSeason=addSeason; window.openSeasonEdit=openSeasonEdit;
 window.closeSeasonEdit=closeSeasonEdit; window.setSeasonRating=setSeasonRating;
 window.saveSeasonEdit=saveSeasonEdit; window.deleteSeasonEdit=deleteSeasonEdit;
 window.openPosterLightbox=openPosterLightbox; window.closeLightbox=closeLightbox;
+window.toggleMood=toggleMood; window.setMoodFilter=setMoodFilter; window.shuffleDotd=shuffleDotd;
+window.saveEdits=saveEdits; window.findMatches=findMatches; window.applyMatch=applyMatch; window.usePosterUrl=usePosterUrl;
 
 spawnPetals();

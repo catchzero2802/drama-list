@@ -17,6 +17,43 @@
     .music-footer a { color: var(--accent); text-decoration: none; }
     .icon-btn.playing { border-color: var(--accent); background: rgba(201,98,74,0.1); }
     @media (max-width: 520px) { .music-panel { left: 12px; right: 12px; bottom: 12px; width: auto; max-width: none; } }
+
+    /* DRAMA OF THE DAY */
+    .dotd { margin-bottom: 28px; }
+    .dotd-card { position: relative; display: flex; gap: 18px; align-items: center; background: linear-gradient(135deg, var(--pink), var(--gold)); border: 1px solid var(--border); border-radius: 22px; padding: 16px; cursor: pointer; transition: transform .25s, box-shadow .25s; }
+    .dotd-card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
+    .dotd-poster { width: 110px; min-width: 110px; aspect-ratio: 2/3; border-radius: 14px; overflow: hidden; background: var(--surface2); display: flex; align-items: center; justify-content: center; font-size: 30px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+    .dotd-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .dotd-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-right: 34px; }
+    .dotd-eyebrow { font-size: 11px; letter-spacing: .8px; text-transform: uppercase; color: var(--accent); font-weight: 500; }
+    .dotd-title { font-family: 'Cormorant Garamond', serif; font-size: 26px; font-weight: 600; line-height: 1.15; }
+    .dotd-sub { font-size: 13px; color: var(--muted); }
+    .dotd-stars { color: var(--accent2); font-size: 14px; letter-spacing: 1px; }
+    .dotd-moods { letter-spacing: 2px; margin-left: 6px; }
+    .dotd-note { font-size: 13px; opacity: .8; font-style: italic; margin-top: 4px; line-height: 1.45; }
+    .dotd-shuffle { position: absolute; top: 12px; right: 12px; background: rgba(255,255,255,.85); border: none; border-radius: 50%; width: 34px; height: 34px; cursor: pointer; font-size: 15px; }
+    @media (max-width: 520px) { .dotd-card { gap: 12px; padding: 12px; } .dotd-poster { width: 84px; min-width: 84px; } .dotd-title { font-size: 21px; } }
+
+    /* MOODS */
+    .mood-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .mood-chip { border: 1.5px solid var(--border); background: var(--surface); border-radius: 50px; padding: 6px 12px; font-size: 12px; font-family: 'DM Sans', sans-serif; color: var(--muted); cursor: pointer; transition: all .2s; }
+    .mood-chip:hover:not(:disabled) { border-color: var(--accent2); color: var(--accent); }
+    .mood-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .mood-chip:disabled { cursor: default; }
+    .card-moods { margin-left: auto; font-size: 11px; letter-spacing: 1px; }
+
+    /* EDIT TAB */
+    .edit-divider { display: flex; align-items: center; gap: 12px; margin: 20px 0 12px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .8px; }
+    .edit-divider::before, .edit-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+    .btn-find { width: 100%; background: var(--surface2); color: var(--accent); border: 1.5px solid var(--accent); border-radius: 12px; padding: 11px; font-size: 13px; font-family: 'DM Sans', sans-serif; font-weight: 500; cursor: pointer; transition: all .2s; }
+    .btn-find:hover { background: var(--accent); color: #fff; }
+    .match-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; margin-top: 12px; }
+    .match-msg { grid-column: 1 / -1; font-size: 13px; color: var(--muted); text-align: center; padding: 8px 0; }
+    .match-card { display: flex; flex-direction: column; gap: 3px; background: var(--surface); border: 1.5px solid var(--border); border-radius: 12px; padding: 6px; cursor: pointer; text-align: left; font-family: 'DM Sans', sans-serif; color: var(--text); transition: all .2s; }
+    .match-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .match-card img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 8px; display: block; background: var(--surface2); }
+    .match-title { font-size: 11px; font-weight: 500; line-height: 1.25; }
+    .match-sub { font-size: 10px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -72,6 +109,9 @@
     <!-- STATS -->
     <div class="stats-row" id="statsRow"></div>
 
+    <!-- DRAMA OF THE DAY -->
+    <div class="dotd" id="dotd"></div>
+
     <!-- ACTOR CARDS -->
     <div class="actors-section">
       <h2>her favourites ✦</h2>
@@ -105,6 +145,13 @@
         <button class="filter-btn country-filter-btn" data-val="Japanese"  onclick="setCountryFilter('Japanese')">🇯🇵 Japanese</button>
         <button class="filter-btn country-filter-btn" data-val="Thai"      onclick="setCountryFilter('Thai')">🇹🇭 Thai</button>
         <button class="filter-btn country-filter-btn" data-val="Taiwanese" onclick="setCountryFilter('Taiwanese')">🇹🇼 Taiwanese</button>
+      </div>
+      <div class="filter-btns" style="margin-top:8px">
+        <span style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;align-self:center">Mood:</span>
+        <button class="filter-btn mood-filter-btn" data-val="cried"      onclick="setMoodFilter('cried')">😭 Cried</button>
+        <button class="filter-btn mood-filter-btn" data-val="funny"      onclick="setMoodFilter('funny')">😂 Funny</button>
+        <button class="filter-btn mood-filter-btn" data-val="binge"      onclick="setMoodFilter('binge')">🔥 Binge-worthy</button>
+        <button class="filter-btn mood-filter-btn" data-val="heartbreak" onclick="setMoodFilter('heartbreak')">💔 Heartbreaking</button>
       </div>
     </div>
 
