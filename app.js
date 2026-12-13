@@ -4,6 +4,7 @@
 
 const TMDB_API_KEY   = "ba8ddf8e7b60437308efe36024b1c3d6";
 const ADMIN_PASSWORD = "210326";
+const YOUTUBE_API_KEY = "AIzaSyAQLbQiplp348fWJS6Br8LEDGDplNn3q7Y";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBf9paX6A8wndbNXQeYop8pkfKC_vFMeOk",
@@ -176,15 +177,16 @@ async function addDrama() {
   if (exists) { showToast("✦ Already in the list!"); return; }
   const btn = document.getElementById("addBtn");
   btn.disabled = true; btn.textContent = "Fetching info...";
-  const tmdb = await fetchTMDB(title);
+  const [tmdb, yt] = await Promise.all([fetchTMDB(title), searchOST(title, 1)]);
+  const ost = yt.items.length ? ytUrl(yt.items[0].id) : "";
   const manualYear    = parseInt(document.getElementById("yearInput").value);
   const manualCountry = document.getElementById("countryInput").value;
   const id = "d_"+Date.now();
-  await set(ref(db,`dramas/${id}`), { id, title, year:manualYear||tmdb.year, country:manualCountry||tmdb.country, genres:tmdb.genres, fav:false, addedAt:Date.now(), poster:tmdb.poster, status:"", rating:0, episodes:"", totalEpisodes:"", rewatches:0, notes:"", ost:"", seasons:tmdb.seasons||{} });
+  await set(ref(db,`dramas/${id}`), { id, title, year:manualYear||tmdb.year, country:manualCountry||tmdb.country, genres:tmdb.genres, fav:false, addedAt:Date.now(), poster:tmdb.poster, status:"", rating:0, episodes:"", totalEpisodes:"", rewatches:0, notes:"", ost, seasons:tmdb.seasons||{} });
   document.getElementById("titleInput").value = "";
   document.getElementById("yearInput").value = "";
   document.getElementById("countryInput").value = "";
-  showToast("✓ Added: "+title+(tmdb.poster?" 🖼":""));
+  showToast("✓ Added: "+title+(tmdb.poster?" 🖼":"")+(ost?" 🎵":"")+ytNote(yt));
   btn.disabled = false; btn.textContent = "+ Add";
 }
 
@@ -211,7 +213,7 @@ async function bulkAdd() {
     progress.querySelector("div").textContent = `Added ${done} of ${toAdd.length}${skipped?` (${skipped} skipped)`:""}... 🌸`;
     await new Promise(r=>setTimeout(r,300));
   }
-  progress.innerHTML = `✓ Done! Added <strong>${done}</strong> dramas${skipped?`, skipped ${skipped} duplicates`:""} 🎉`;
+  progress.innerHTML = `✓ Done! Added <strong>${done}</strong> dramas${skipped?`, skipped ${skipped} duplicates`:""} 🎉${ytReady()?`<br>🎵 Tap “Find missing OSTs” below to add their theme songs.`:""}`;
   document.getElementById("bulkInput").value = "";
   btn.disabled = false;
   showToast(`✓ Imported ${done} dramas!`);
@@ -321,7 +323,9 @@ function renderDetail() {
       <div class="ost-input-row">
         <input class="detail-input" id="det_ost" type="url" placeholder="Paste YouTube URL..." value="${escHtml(d.ost||"")}">
         <button class="play-ost-btn" onclick="playOST('${id}')">▶ Play</button>
+        ${isAdmin?`<button class="play-ost-btn" onclick="findOstFor('${id}')" title="Find a theme song on YouTube">🔎</button>`:""}
       </div>
+      <div class="ost-results" id="ostResults"></div>
     </div>
     <button class="detail-save" onclick="saveDetail('${id}')">Save changes ✦</button>` : "";
   document.getElementById("detailContent").innerHTML = `
@@ -712,6 +716,95 @@ async function usePosterUrl(id) {
   renderDetail();
 }
 
+// ── Theme songs from YouTube ─────────────────────────────────
+function ytReady() { return !!YOUTUBE_API_KEY && YOUTUBE_API_KEY !== "PASTE_YOUR_YOUTUBE_KEY_HERE"; }
+function ytUrl(id) { return `https://www.youtube.com/watch?v=${id}`; }
+function decodeHtml(s) { const t = document.createElement("textarea"); t.innerHTML = s || ""; return t.value; }
+
+async function searchOST(title, max = 5) {
+  if (!ytReady()) return { items: [], error: "nokey" };
+  try {
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&maxResults=${max}&q=${encodeURIComponent(title + " OST")}&key=${YOUTUBE_API_KEY}`;
+    const res  = await fetch(url);
+    const data = await res.json();
+    if (data.error) {
+      const reason = (data.error.errors && data.error.errors[0] && data.error.errors[0].reason) || "";
+      return { items: [], error: /quota|limit/i.test(reason) ? "quota" : "api", message: data.error.message || "" };
+    }
+    const items = (data.items||[]).filter(it=>it.id && it.id.videoId).map(it=>({
+      id: it.id.videoId,
+      title: decodeHtml(it.snippet.title),
+      channel: decodeHtml(it.snippet.channelTitle),
+      thumb: ((it.snippet.thumbnails && (it.snippet.thumbnails.medium || it.snippet.thumbnails.default)) || {}).url || ""
+    }));
+    return { items, error: "" };
+  } catch(e) { return { items: [], error: "network" }; }
+}
+
+function ytNote(r) {
+  if (!r || !r.error || r.error === "nokey" || r.error === "network") return "";
+  return r.error === "quota" ? " · OST search limit reached today" : " · OST search failed (check key)";
+}
+function ytErrorText(r) {
+  if (r.error === "quota")   return "YouTube's daily search limit is used up — try again tomorrow.";
+  if (r.error === "network") return "Couldn't reach YouTube — check your connection.";
+  if (r.error === "nokey")   return "Add your YouTube key to app.js first.";
+  return "YouTube refused the request" + (r.message ? " (" + escHtml(r.message) + ")" : "") + ". Check the key settings.";
+}
+
+let lastOst = [];
+async function findOstFor(id) {
+  if (!isAdmin) return;
+  const box = document.getElementById("ostResults");
+  const d = dramas[id];
+  if (!d || !box) return;
+  box.innerHTML = `<div class="ost-msg">Searching YouTube…</div>`;
+  const r = await searchOST(d.title, 5);
+  if (r.error) { box.innerHTML = `<div class="ost-msg">${ytErrorText(r)}</div>`; return; }
+  if (!r.items.length) { box.innerHTML = `<div class="ost-msg">No results — try pasting a link instead.</div>`; return; }
+  lastOst = r.items;
+  box.innerHTML = r.items.map((v,i)=>`
+    <button class="ost-result" onclick="pickOst('${id}',${i})">
+      <img src="${escHtml(v.thumb)}" alt="">
+      <span><span class="ost-result-title">${escHtml(v.title)}</span><br><span class="ost-result-sub">${escHtml(v.channel)}</span></span>
+    </button>`).join("");
+}
+async function pickOst(id, i) {
+  if (!isAdmin) return;
+  const v = lastOst[i]; if (!v) return;
+  await set(ref(db, `dramas/${id}/ost`), ytUrl(v.id));
+  const input = document.getElementById("det_ost");
+  if (input) input.value = ytUrl(v.id);
+  const box = document.getElementById("ostResults");
+  if (box) box.innerHTML = `<div class="ost-msg">✓ Linked — tap ▶ Play to listen</div>`;
+  showToast("✓ Theme song linked");
+}
+
+async function fillMissingOSTs() {
+  if (!isAdmin) return;
+  const progress = document.getElementById("ostProgress");
+  if (!ytReady()) { progress.textContent = "Add your YouTube key to app.js first."; return; }
+  const missing = Object.values(dramas).filter(d=>!d.ost).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
+  if (!missing.length) { progress.textContent = "✓ Every drama already has a theme song 🎵"; return; }
+  const btn   = document.getElementById("ostBtn");
+  const batch = missing.slice(0, 90);   // stay under YouTube's daily limit
+  btn.disabled = true;
+  progress.innerHTML = `<div>Searching…</div><div class="prog-bar-wrap"><div class="prog-bar" id="ostBar" style="width:0%"></div></div>`;
+  let done = 0, found = 0, stop = null;
+  for (const d of batch) {
+    const r = await searchOST(d.title, 1);
+    if (r.error) { stop = r; break; }
+    if (r.items.length) { await set(ref(db, `dramas/${d.id}/ost`), ytUrl(r.items[0].id)); found++; }
+    done++;
+    document.getElementById("ostBar").style.width = Math.round(done/batch.length*100) + "%";
+    progress.querySelector("div").textContent = `Checked ${done} of ${batch.length}… 🎵`;
+  }
+  const left = missing.length - found;
+  progress.innerHTML = `${stop ? ytErrorText(stop) + "<br>" : ""}✓ Linked <strong>${found}</strong> theme song${found===1?"":"s"}${left>0?` · ${left} still without one${stop && stop.error==="quota" ? " — try again tomorrow" : ""}`:""}`;
+  btn.disabled = false;
+  showToast(`🎵 Linked ${found} theme song${found===1?"":"s"}`);
+}
+
 // ── Confetti ──────────────────────────────────────────────────
 function checkMilestone(count) {
   if ([10,50,100,200].includes(count)) { showToast(`🎉 ${count} dramas! Amazing!`); launchConfetti(); }
@@ -883,5 +976,6 @@ window.saveSeasonEdit=saveSeasonEdit; window.deleteSeasonEdit=deleteSeasonEdit;
 window.openPosterLightbox=openPosterLightbox; window.closeLightbox=closeLightbox;
 window.toggleMood=toggleMood; window.setMoodFilter=setMoodFilter; window.shuffleDotd=shuffleDotd;
 window.saveEdits=saveEdits; window.findMatches=findMatches; window.applyMatch=applyMatch; window.usePosterUrl=usePosterUrl;
+window.findOstFor=findOstFor; window.pickOst=pickOst; window.fillMissingOSTs=fillMissingOSTs;
 
 spawnPetals();

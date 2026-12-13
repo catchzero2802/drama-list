@@ -54,6 +54,15 @@
     .match-card img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 8px; display: block; background: var(--surface2); }
     .match-title { font-size: 11px; font-weight: 500; line-height: 1.25; }
     .match-sub { font-size: 10px; color: var(--muted); }
+
+    /* OST FINDER */
+    .ost-results { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .ost-result { display: flex; gap: 10px; align-items: center; background: var(--surface); border: 1.5px solid var(--border); border-radius: 12px; padding: 6px; cursor: pointer; text-align: left; font-family: 'DM Sans', sans-serif; color: var(--text); transition: all .2s; }
+    .ost-result:hover { border-color: var(--accent); }
+    .ost-result img { width: 72px; height: 54px; object-fit: cover; border-radius: 8px; flex-shrink: 0; background: var(--surface2); }
+    .ost-result-title { font-size: 12px; font-weight: 500; line-height: 1.3; }
+    .ost-result-sub { font-size: 10px; color: var(--muted); }
+    .ost-msg { font-size: 12px; color: var(--muted); text-align: center; padding: 6px 0; }
   </style>
 </head>
 <body>
@@ -104,6 +113,13 @@
         <button class="btn-bulk" id="bulkBtn" onclick="bulkAdd()">Import all ✦</button>
       </div>
       <div class="bulk-progress" id="bulkProgress"></div>
+
+      <div class="bulk-divider"><span>theme songs</span></div>
+      <div class="bulk-footer">
+        <span class="bulk-note">🎵 Finds a YouTube theme song for every drama that doesn't have one yet. YouTube allows about 90 searches a day, so a long list fills in over a few days.</span>
+        <button class="btn-bulk" id="ostBtn" onclick="fillMissingOSTs()">Find missing OSTs ✦</button>
+      </div>
+      <div class="bulk-progress" id="ostProgress"></div>
     </div>
 
     <!-- STATS -->
