@@ -96,6 +96,7 @@ function setAdmin(v) {
   if (v) { btn.textContent = "🔓 done editing"; btn.classList.add("active"); panel.classList.add("open"); document.getElementById("titleInput").focus(); }
   else   { btn.textContent = "🔒 manage list";  btn.classList.remove("active"); panel.classList.remove("open"); }
   render();
+  renderActors();
 }
 
 // ── Helpers ───────────────────────────────────────────────────
@@ -823,64 +824,166 @@ function launchConfetti() {
   },16);
 }
 
-// ── Actor Cards ───────────────────────────────────────────────
-const ACTOR_SLOTS = [
-  { key:"fav",       crown:"🌟", role:"Favourite Actor" },
-  { key:"handsome",  crown:"👑", role:"Most Handsome"   },
-  { key:"beautiful", crown:"🌸", role:"Most Beautiful"  }
+// ── Favourites (editable cards) ───────────────────────────────
+// The three original cards stay as starting points, but every card's label, emoji,
+// name, photo and note can be edited, cards can be removed, and she can add more.
+const ACTOR_DEFAULTS = [
+  { key:"fav",       emoji:"🌟", title:"Favourite Actor" },
+  { key:"handsome",  emoji:"👑", title:"Most Handsome"   },
+  { key:"beautiful", emoji:"🌸", title:"Most Beautiful"  }
+];
+const MAX_FAVS = 6;
+const FAV_IDEAS = [
+  { emoji:"💕", title:"Favourite Couple" },
+  { emoji:"🎬", title:"Favourite Drama" },
+  { emoji:"🎵", title:"Favourite OST" },
+  { emoji:"😈", title:"Best Villain" },
+  { emoji:"😭", title:"Made Me Cry Most" },
+  { emoji:"🤝", title:"Best Friendship" },
+  { emoji:"🎥", title:"Favourite Director" },
+  { emoji:"💬", title:"Favourite Quote" }
 ];
 let actorData = {};
 const actorsRef = ref(db,"actors");
 onValue(actorsRef, (snapshot)=>{ actorData = snapshot.val()||{}; renderActors(); });
 
+function favCards() {
+  const cards = [];
+  ACTOR_DEFAULTS.forEach(def => {
+    const a = actorData[def.key] || {};
+    if (a.removed) return;
+    cards.push({ key:def.key, emoji:a.emoji||def.emoji, title:a.title||def.title, name:a.name||"", photo:a.photo||"", note:a.note||"" });
+  });
+  Object.entries(actorData)
+    .filter(([k,a]) => !ACTOR_DEFAULTS.some(d=>d.key===k) && a && typeof a === "object" && !a.removed)
+    .sort((x,y)=>(x[1].order||0)-(y[1].order||0))
+    .forEach(([k,a]) => cards.push({ key:k, emoji:a.emoji||"✨", title:a.title||"Favourite", name:a.name||"", photo:a.photo||"", note:a.note||"" }));
+  return cards;
+}
+
 function renderActors() {
   const section = document.getElementById("actorsSection"); if (!section) return;
-  section.innerHTML = ACTOR_SLOTS.map(slot=>{
-    const a = actorData[slot.key]||{};
-    return `
+  const cards = favCards();
+  section.innerHTML = cards.map(c=>`
       <div class="actor-card">
         <div class="actor-photo-wrap">
-          ${a.photo?`<img src="${escHtml(a.photo)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">` :""}
-          <div class="actor-photo-placeholder" style="${a.photo?"display:none":""}">${slot.crown}</div>
-          <button class="actor-edit-btn" onclick="openActorModal('${slot.key}')">✎</button>
+          ${c.photo?`<img src="${escHtml(c.photo)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">` :""}
+          <div class="actor-photo-placeholder" style="${c.photo?"display:none":""}">${escHtml(c.emoji)}</div>
+          <button class="actor-edit-btn" onclick="openActorModal('${c.key}')">✎</button>
         </div>
         <div class="actor-body">
-          <div class="actor-crown">${slot.crown}</div>
-          <div class="actor-role">${slot.role}</div>
-          <div class="actor-name">${escHtml(a.name||"Add actor")}</div>
-          ${a.note?`<div class="actor-note">${escHtml(a.note)}</div>`:""}
+          <div class="actor-crown">${escHtml(c.emoji)}</div>
+          <div class="actor-role">${escHtml(c.title)}</div>
+          <div class="actor-name">${escHtml(c.name||"Not set yet")}</div>
+          ${c.note?`<div class="actor-note">${escHtml(c.note)}</div>`:""}
         </div>
-      </div>`;
-  }).join("");
+      </div>`).join("")
+    + (isAdmin && cards.length < MAX_FAVS ? `<button class="actor-add" onclick="openActorModal('__new')">＋ Add a favourite</button>` : "");
 }
 
 let currentActorSlot = "";
 function openActorModal(key) {
   if (!isAdmin) return;
+  const isNew = key === "__new";
+  const c = isNew ? { emoji:"✨", title:"", name:"", photo:"", note:"" } : favCards().find(x=>x.key===key);
+  if (!c) return;
   currentActorSlot = key;
-  const slot = ACTOR_SLOTS.find(s=>s.key===key);
-  const a = actorData[key]||{};
-  document.getElementById("actorModalTitle").textContent = slot.crown+" "+slot.role;
-  document.getElementById("actorNameInput").value  = a.name||"";
-  document.getElementById("actorPhotoInput").value = a.photo||"";
-  document.getElementById("actorNoteInput").value  = a.note||"";
+  document.getElementById("actorModalTitle").textContent = isNew ? "Add a favourite" : "Edit favourite";
+  document.getElementById("actorEmojiInput").value = c.emoji;
+  document.getElementById("actorTitleInput").value = c.title;
+  document.getElementById("actorNameInput").value  = c.name;
+  document.getElementById("actorPhotoInput").value = c.photo;
+  document.getElementById("actorNoteInput").value  = c.note;
+  document.getElementById("actorRemoveBtn").style.display = isNew ? "none" : "block";
+  document.getElementById("favIdeas").innerHTML = FAV_IDEAS.map((f,i)=>`<button type="button" class="mood-chip" onclick="pickFavIdea(${i})">${f.emoji} ${f.title}</button>`).join("");
+  document.getElementById("favMatchGrid").innerHTML = "";
   updateActorPreview();
   document.getElementById("actorBg").classList.add("open");
+}
+function pickFavIdea(i) {
+  const f = FAV_IDEAS[i]; if (!f) return;
+  document.getElementById("actorEmojiInput").value = f.emoji;
+  document.getElementById("actorTitleInput").value = f.title;
+  updateActorPreview();
+}
+// find a photo on TMDB (actors, dramas and movies all work)
+let lastFavMatches = [];
+async function findFavPhoto() {
+  if (!isAdmin) return;
+  const grid = document.getElementById("favMatchGrid");
+  const q = document.getElementById("actorNameInput").value.trim();
+  if (!q) { showToast("✦ Type a name first"); return; }
+  grid.innerHTML = `<div class="match-msg">Searching…</div>`;
+  try {
+    const res  = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(q)}&language=en-US`);
+    const data = await res.json();
+    lastFavMatches = (data.results||[])
+      .filter(r => ["person","tv","movie"].includes(r.media_type) && (r.profile_path || r.poster_path))
+      .slice(0, 6);
+  } catch(e) {
+    lastFavMatches = [];
+    grid.innerHTML = `<div class="match-msg">Couldn't reach TMDB — try again.</div>`;
+    return;
+  }
+  if (!lastFavMatches.length) { grid.innerHTML = `<div class="match-msg">No photos found — try a different spelling.</div>`; return; }
+  grid.innerHTML = lastFavMatches.map((m,i)=>{
+    const img = m.profile_path || m.poster_path;
+    const sub = m.media_type === "person"
+      ? ((m.known_for||[]).map(k=>k.name||k.title).filter(Boolean).slice(0,2).join(", ") || "actor")
+      : (((m.first_air_date||m.release_date||"").slice(0,4)) + (m.first_air_date||m.release_date ? " · " : "") + (m.media_type==="tv" ? "drama" : "movie"));
+    return `<button type="button" class="match-card" onclick="pickFavPhoto(${i})">
+      <img src="https://image.tmdb.org/t/p/w185${img}" alt="">
+      <span class="match-title">${escHtml(m.name||m.title||"")}</span>
+      <span class="match-sub">${escHtml(sub)}</span>
+    </button>`;
+  }).join("");
+}
+function pickFavPhoto(i) {
+  if (!isAdmin) return;
+  const m = lastFavMatches[i]; if (!m) return;
+  document.getElementById("actorPhotoInput").value = `https://image.tmdb.org/t/p/w342${m.profile_path || m.poster_path}`;
+  const nameInput = document.getElementById("actorNameInput");
+  if (!nameInput.value.trim()) nameInput.value = m.name || m.title || "";
+  updateActorPreview();
+  document.getElementById("favMatchGrid").innerHTML = `<div class="match-msg">✓ Photo added — tap Save</div>`;
 }
 function closeActorModal() { document.getElementById("actorBg").classList.remove("open"); }
 function updateActorPreview() {
   const url = document.getElementById("actorPhotoInput").value.trim();
   const preview = document.getElementById("actorPreviewImg");
   const ph = document.getElementById("actorPreviewPh");
+  ph.textContent = document.getElementById("actorEmojiInput").value.trim() || "👤";
   if (url) { preview.src=url; preview.style.display="block"; ph.style.display="none"; }
   else { preview.style.display="none"; ph.style.display="flex"; }
 }
 async function saveActor() {
+  if (!isAdmin) return;
+  const emoji = document.getElementById("actorEmojiInput").value.trim() || "✨";
+  const title = document.getElementById("actorTitleInput").value.trim();
   const name  = document.getElementById("actorNameInput").value.trim();
   const photo = document.getElementById("actorPhotoInput").value.trim();
   const note  = document.getElementById("actorNoteInput").value.trim();
-  await set(ref(db,`actors/${currentActorSlot}`), { name, photo, note });
+  if (!title) { showToast("✦ Give the card a label"); return; }
+  let key = currentActorSlot;
+  const data = { emoji, title, name, photo, note };
+  if (key === "__new") {
+    if (favCards().length >= MAX_FAVS) { showToast(`✦ Up to ${MAX_FAVS} favourites`); return; }
+    key = "c_" + Date.now();
+    data.order = Date.now();
+  } else if (!ACTOR_DEFAULTS.some(d=>d.key===key)) {
+    data.order = (actorData[key] && actorData[key].order) || Date.now();
+  }
+  await set(ref(db,`actors/${key}`), data);
   closeActorModal(); showToast("✓ Saved!");
+}
+async function removeActor() {
+  if (!isAdmin) return;
+  const key = currentActorSlot;
+  if (!key || key === "__new") return;
+  if (!confirm("Remove this card?")) return;
+  if (ACTOR_DEFAULTS.some(d=>d.key===key)) await set(ref(db,`actors/${key}`), { removed:true });
+  else await remove(ref(db,`actors/${key}`));
+  closeActorModal(); showToast("Card removed");
 }
 
 // ── Poster Lightbox ───────────────────────────────────────────
@@ -969,7 +1072,7 @@ window.closeNote=closeNote; window.setStatusFilter=setStatusFilter;
 window.setCountryFilter=setCountryFilter; window.clearFilters=clearFilters;
 window.render=render; window.openActorModal=openActorModal;
 window.closeActorModal=closeActorModal; window.saveActor=saveActor;
-window.updateActorPreview=updateActorPreview; window.switchTab=switchTab;
+window.updateActorPreview=updateActorPreview; window.removeActor=removeActor; window.pickFavIdea=pickFavIdea; window.findFavPhoto=findFavPhoto; window.pickFavPhoto=pickFavPhoto; window.switchTab=switchTab;
 window.addSeason=addSeason; window.openSeasonEdit=openSeasonEdit;
 window.closeSeasonEdit=closeSeasonEdit; window.setSeasonRating=setSeasonRating;
 window.saveSeasonEdit=saveSeasonEdit; window.deleteSeasonEdit=deleteSeasonEdit;

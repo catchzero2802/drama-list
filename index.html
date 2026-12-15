@@ -4,6 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Jolene's Drama List</title>
+  <meta name="theme-color" content="#faf7f4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Drama List">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icon-180.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="stylesheet" href="style.css">
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
   <style>
@@ -63,6 +70,13 @@
     .ost-result-title { font-size: 12px; font-weight: 500; line-height: 1.3; }
     .ost-result-sub { font-size: 10px; color: var(--muted); }
     .ost-msg { font-size: 12px; color: var(--muted); text-align: center; padding: 6px 0; }
+
+    /* FAVOURITES */
+    .actor-add { display: flex; align-items: center; justify-content: center; min-height: 150px; background: transparent; border: 2px dashed var(--border); border-radius: 18px; color: var(--muted); font-family: 'DM Sans', sans-serif; font-size: 13px; cursor: pointer; transition: all .2s; }
+    .actor-add:hover { border-color: var(--accent); color: var(--accent); }
+    .actor-field-row { display: flex; gap: 10px; }
+    .fav-ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+    @media (hover: none) { .admin-mode .actor-edit-btn { display: flex; } }
   </style>
 </head>
 <body>
@@ -259,15 +273,31 @@
   <div class="modal-bg" id="actorBg">
     <div class="modal actor-modal">
       <button class="close-btn" onclick="closeActorModal()">✕</button>
-      <h3 id="actorModalTitle">Edit Actor</h3>
+      <h3 id="actorModalTitle">Edit favourite</h3>
       <div class="actor-preview">
         <img id="actorPreviewImg" style="display:none;width:100%;height:100%;object-fit:cover;object-position:top;border-radius:50%">
         <div id="actorPreviewPh" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:28px">👤</div>
       </div>
       <div class="actor-field">
-        <label>Name</label>
-        <input id="actorNameInput" type="text" placeholder="Actor name">
+        <label>Ideas — tap to use</label>
+        <div class="fav-ideas" id="favIdeas"></div>
       </div>
+      <div class="actor-field-row">
+        <div class="actor-field" style="width:84px">
+          <label>Emoji</label>
+          <input id="actorEmojiInput" type="text" maxlength="8" placeholder="🌟" style="text-align:center;font-size:18px" oninput="updateActorPreview()">
+        </div>
+        <div class="actor-field" style="flex:1">
+          <label>Label</label>
+          <input id="actorTitleInput" type="text" maxlength="30" placeholder="e.g. Favourite Couple">
+        </div>
+      </div>
+      <div class="actor-field">
+        <label>Name</label>
+        <input id="actorNameInput" type="text" placeholder="e.g. a person, a drama, a song">
+      </div>
+      <button type="button" class="btn-find" style="margin-bottom:12px" onclick="findFavPhoto()">🔍 Find a photo on TMDB</button>
+      <div class="match-grid" id="favMatchGrid" style="margin:-4px 0 12px"></div>
       <div class="actor-field">
         <label>Photo URL</label>
         <input id="actorPhotoInput" type="url" placeholder="Paste image URL..." oninput="updateActorPreview()">
@@ -277,6 +307,7 @@
         <textarea id="actorNoteInput" placeholder="e.g. best actor ever 🌸"></textarea>
       </div>
       <button class="detail-save" onclick="saveActor()">Save ✦</button>
+      <button class="btn-delete-season" id="actorRemoveBtn" onclick="removeActor()">Remove this card</button>
     </div>
   </div>
 
